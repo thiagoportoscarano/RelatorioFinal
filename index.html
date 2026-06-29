@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medições do SLA — Happy Hour</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/helpers.umd.min.js"></script>
+<style>
+:root {
+  --bg:       #0d0d12;
+  --s1:       #13131b;
+  --s2:       #1b1b26;
+  --border:   #252535;
+  --m1:       #f0a500;   /* laranja — Medição 1 */
+  --m2:       #3b9eff;   /* azul   — Medição 2 */
+  --thresh:   #e8445a;   /* vermelho — threshold */
+  --green:    #28c78f;
+  --text:     #dddde8;
+  --muted:    #6e6e90;
+  --mono:     'IBM Plex Mono', monospace;
+  --sans:     'IBM Plex Sans', sans-serif;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:var(--sans); }
+
+/* ── HEADER ── */
+.hdr { padding:48px 52px 40px; border-bottom:1px solid var(--border); }
+.hdr-label { font-family:var(--mono); font-size:10px; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--m1); margin-bottom:18px; }
+.hdr h1 { font-size:clamp(26px,4vw,48px); font-weight:700; line-height:1.1;
+  letter-spacing:-.025em; margin-bottom:8px; }
+.hdr h1 span { color:var(--m1); }
+.hdr-sub { font-size:13px; color:var(--muted); max-width:640px; line-height:1.7; margin-top:8px; }
+.hdr-pills { display:flex; gap:28px; flex-wrap:wrap; margin-top:22px; }
+.pill { font-family:var(--mono); font-size:10px; color:var(--muted); }
+.pill b { color:var(--text); display:block; margin-top:1px; font-size:11px; }
+
+/* ── NOTA METODOLÓGICA ── */
+.notice {
+  margin:0; padding:16px 52px;
+  background:rgba(59,158,255,.04); border-bottom:1px solid rgba(59,158,255,.15);
+  border-left:3px solid var(--m2); font-size:12.5px; color:var(--muted); line-height:1.75;
+}
+.notice strong { color:var(--m2); }
+
+/* ── BLOCO DE SERVIÇO ── */
+.svc { padding:52px 52px 60px; border-bottom:2px solid var(--border); }
+.svc-head { display:flex; align-items:center; gap:14px; margin-bottom:38px; }
+.svc-tag { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+  background:var(--s2); border:1px solid var(--border); color:var(--muted); padding:5px 12px; }
+.svc-head h2 { font-size:22px; font-weight:700; letter-spacing:-.02em; }
+
+/* ── SECTION LABEL ── */
+.slbl { font-family:var(--mono); font-size:10px; letter-spacing:.13em; text-transform:uppercase;
+  color:var(--muted); border-bottom:1px solid var(--border); padding-bottom:8px;
+  margin-bottom:18px; margin-top:38px; }
+.slbl:first-of-type { margin-top:0; }
+
+/* ── TABELA META ── */
+table.meta { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:32px; }
+table.meta td { padding:11px 16px; border-bottom:1px solid rgba(37,37,53,.8); vertical-align:top; line-height:1.65; }
+table.meta td:first-child { font-family:var(--mono); font-size:10px; letter-spacing:.07em;
+  text-transform:uppercase; color:var(--muted); width:190px; background:var(--s1); white-space:nowrap; }
+table.meta td:last-child { background:rgba(19,19,27,.5); }
+table.meta tr:last-child td { border-bottom:none; }
+
+/* ── STEP LABEL ── */
+.step { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--m1); margin-top:30px; margin-bottom:14px; display:flex; align-items:center; gap:10px; }
+.step.m2 { color:var(--m2); }
+.step::before { content:''; display:block; width:22px; height:1px; background:currentColor; }
+
+/* ── TABELA SLA ── */
+table.sla { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:20px; }
+table.sla th { font-family:var(--mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--muted); padding:9px 14px; border-bottom:1px solid var(--border); background:var(--s1); text-align:left; }
+table.sla td { padding:10px 14px; border-bottom:1px solid rgba(37,37,53,.6); }
+table.sla tr:last-child td { border-bottom:none; }
+.mono { font-family:var(--mono); font-size:12px; }
+.pass { font-family:var(--mono); font-size:10px; font-weight:600; padding:2px 8px;
+  background:rgba(40,199,143,.1); color:var(--green); border:1px solid rgba(40,199,143,.25); }
+.fail { font-family:var(--mono); font-size:10px; font-weight:600; padding:2px 8px;
+  background:rgba(232,68,90,.1); color:var(--thresh); border:1px solid rgba(232,68,90,.25); }
+.up   { color:var(--green); font-family:var(--mono); font-size:11px; }
+.dn   { color:var(--thresh); font-family:var(--mono); font-size:11px; }
+
+/* ── BOTTLENECK / IMPROVEMENT ── */
+.box { padding:15px 20px; margin-bottom:10px; font-size:13px; }
+.box h4 { font-size:13px; margin-bottom:5px; }
+.box p { color:var(--muted); line-height:1.65; }
+.bott { background:rgba(232,68,90,.04); border:1px solid rgba(232,68,90,.18); border-left:3px solid var(--thresh); }
+.bott h4 { color:var(--thresh); }
+.impr { background:rgba(40,199,143,.04); border:1px solid rgba(40,199,143,.18); border-left:3px solid var(--green); }
+.impr h4 { color:var(--green); }
+
+/* ── GRÁFICOS ── */
+.chart-grid { display:grid; grid-template-columns:1fr 1fr; gap:2px; background:var(--border);
+  margin-top:22px; margin-bottom:14px; }
+.cc { background:var(--s1); padding:20px 20px 14px; position:relative; }
+.cc::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+.cc-m1::before { background:var(--m1); }
+.cc-m2::before { background:var(--m2); }
+.cc-g::before  { background:var(--green); }
+.cc-r::before  { background:var(--thresh); }
+.cc-lbl { font-family:var(--mono); font-size:10px; color:var(--muted); letter-spacing:.09em;
+  text-transform:uppercase; margin-bottom:2px; }
+.cc-sub { font-family:var(--mono); font-size:10px; color:rgba(110,110,144,.5); margin-bottom:14px; }
+.cc-wrap { position:relative; height:200px; }
+.legend { display:flex; gap:16px; margin-top:10px; flex-wrap:wrap; }
+.li { display:flex; align-items:center; gap:6px; font-family:var(--mono); font-size:10px; color:var(--muted); }
+.ld { width:9px; height:9px; border-radius:1px; flex-shrink:0; }
+
+/* ── CONCLUSÃO ── */
+.concl { background:var(--s1); border:1px solid var(--border); border-left:3px solid var(--m1);
+  padding:28px 32px; font-size:13.5px; line-height:1.85; margin-top:22px; }
+.concl p { color:var(--muted); margin-bottom:16px; }
+.concl p:last-child { margin-bottom:0; }
+.concl p strong { color:var(--text); }
+
+
+/* ── FOOTER ── */
+footer { padding:28px 52px; font-family:var(--mono); font-size:11px; color:var(--muted);
+  display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  border-top:1px solid var(--border); }
+
+a { color:var(--m1); text-decoration:none; }
+a:hover { text-decoration:underline; }
+code { font-family:var(--mono); font-size:11px; background:var(--s2); padding:2px 6px; color:var(--green); }
+p.body { font-size:13px; color:var(--muted); line-height:1.7; margin-bottom:10px; }
+
+@media(max-width:768px){
+  .chart-grid { grid-template-columns:1fr; }
+  .hdr,.svc,footer,.notice { padding-left:18px; padding-right:18px; }
+  .notice { margin-left:0; margin-right:0; }
+  table.meta td:first-child { width:120px; }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="hdr">
+  <div class="hdr-label">SLA · Medições Comparativas · Happy Hour</div>
+  <h1>Load Report — <span>Happy Hour</span></h1>
+  <p class="hdr-sub">
+    Plataforma de ingressos digitais para eventos. Comparativo entre Medição 1 (antes das otimizações) e Medição 2 (após), com rampa granular de 10 em 10 VUs, identificação do ponto de gargalo por estágio, gráficos sobrepostos por métrica e conclusão sobre a efetividade das melhorias.
+  </p>
+  <div class="hdr-pills">
+    <div class="pill">AUTORES<b>Thiago Porto Scarano &amp; Felipe Fionda</b></div>
+    <div class="pill">INSTITUIÇÃO<b>UNIRIO — EIA</b></div>
+    <div class="pill">MEDIÇÃO 1<b>07/06/2026</b></div>
+    <div class="pill">MEDIÇÃO 2<b>27/06/2026</b></div>
+    <div class="pill">FERRAMENTA<b>k6 v0.50 (Grafana)</b></div>
+  </div>
+</div>
+
+<!-- NOTA METODOLÓGICA -->
+<div class="notice">
+  <strong>Nota metodológica:</strong> Os cenários de teste foram aperfeiçoados entre as etapas. Os scripts originais usavam apenas 3 estágios, o que impedia visualizar o ponto exato de deterioração. Os scripts foram reescritos com rampa granular de <strong>10 em 10 VUs</strong> (15s por estágio), permitindo identificar a faixa de concorrência em que o desempenho começa a degradar. <strong>Como os cenários foram modificados, ambas as versões do sistema foram re-testadas com os novos scripts</strong>, garantindo comparação homogênea. Todos os dados exibidos neste relatório são reais, exportados diretamente do k6 via <code>--out json</code>.
+</div>
+
+
+<!-- ═══════════════════════════════════════════════
+     SERVIÇO 1 — REGISTRO DE USUÁRIO
+════════════════════════════════════════════════════ -->
+<div class="svc">
+  <div class="svc-head">
+    <span class="svc-tag">Serviço 1</span>
+    <h2>Registro de Usuário</h2>
+  </div>
+
+  <div class="slbl">Informações do Serviço</div>
+  <table class="meta">
+    <tr>
+      <td>Tipo de Operação</td>
+      <td><strong>Inserção</strong> — cria novo registro de usuário no banco de dados (POST /api/registro)</td>
+    </tr>
+    <tr>
+      <td>Arquivos Envolvidos</td>
+      <td>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/routers/auth.py">app/routers/auth.py</a> — endpoint POST /api/registro, validação, hash Argon2, INSERT no Cassandra<br>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/db/cassandra.py">app/db/cassandra.py</a> — conexão Cassandra, prepared statements, pool de conexão<br>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/schemas/schemas.py">app/schemas/schemas.py</a> — modelo Pydantic <code>RegistroClienteRequest</code><br>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/main.py">main.py</a> — lifespan, startup/shutdown da aplicação
+      </td>
+    </tr>
+    <tr>
+      <td>Script de Medição</td>
+      <td><a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/teste-registro.js">Backend/teste-registro.js</a></td>
+    </tr>
+    <tr>
+      <td>Configurações</td>
+      <td>
+        <strong>Máquina:</strong> ASUS VivoBook X570DD — AMD Ryzen 5 3550H · 8 GB RAM · SSD NVMe · Windows 11 + WSL2 (Ubuntu 24)<br>
+        <strong>API:</strong> FastAPI (Python 3.12) · Uvicorn 4 workers · porta 8000<br>
+        <strong>Banco:</strong> Apache Cassandra 4.x · Docker local · porta 9042 · keyspace <code>happy_hour</code> · replication_factor=1<br>
+        <strong>Ferramenta:</strong> k6 v0.50 (Grafana) · execução local na mesma máquina do servidor
+      </td>
+    </tr>
+    <tr>
+      <td>Cenário de Teste</td>
+      <td>Rampa crescente de <strong>10 em 10 VUs</strong>, com estágios de 15s cada, de 10 VUs até 100 VUs, seguido de ramp-down de 20s. <code>sleep(1)</code> entre requisições. Cada VU envia CPF e e-mail únicos por índice global para evitar colisão.</td>
+    </tr>
+  </table>
+
+  <!-- M1 -->
+  <div class="step">Medição 1 — 07/06/2026 (antes das otimizações)</div>
+  <table class="sla">
+    <thead><tr><th>Métrica</th><th>Valor Global</th><th>Threshold</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Latência p95</td><td class="mono">5.505 ms</td><td class="mono">&lt; 2.000 ms</td><td><span class="fail">FALHOU</span></td></tr>
+      <tr><td>Taxa de falhas</td><td class="mono">0,00%</td><td class="mono">&lt; 5%</td><td><span class="pass">PASSOU</span></td></tr>
+      <tr><td>Latência média</td><td class="mono">2.515 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência p90</td><td class="mono">5.011 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência mín</td><td class="mono">69,9 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência máx</td><td class="mono">6.775 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Concorrência máx testada</td><td class="mono">100 VUs</td><td>—</td><td>—</td></tr>
+      <tr><td>Vazão (global)</td><td class="mono">14,5 req/s (média global)</td><td>—</td><td>—</td></tr>
+      <tr><td>Total de requisições</td><td class="mono">2.453</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="slbl" style="margin-top:22px;">Potenciais Gargalos — Medição 1</div>
+  <div class="box bott">
+    <h4>🔴 Gargalo 1 — Custo computacional do Argon2 (Alto impacto)</h4>
+    <p>O hash Argon2 com parâmetros elevados consumia centenas de ms por operação isolada. Sob concorrência crescente, todas as threads ficam ocupadas com hashing, gerando fila. <strong>Ponto de deterioração identificado nos dados reais: a latência p95 cruza o threshold de 2.000 ms entre 40 e 50 VUs</strong> (p95 passa de 1.618 ms em 40 VUs para 2.289 ms em 50 VUs).</p>
+  </div>
+  <div class="box bott">
+    <h4>🟡 Gargalo 2 — Query de unicidade com filtro sobre coluna sem índice</h4>
+    <p>A função de verificação de e-mail/CPF incluía um filtro <code>WHERE tipo = ?</code> sobre coluna sem índice no Cassandra, causando full-scan sob carga — latência adicional por requisição.</p>
+  </div>
+  <div class="box bott">
+    <h4>🟡 Gargalo 3 — Chamadas obsoletas de pool de conexão (Startup)</h4>
+    <p>Chamadas <code>set_core_connections_per_host()</code> incompatíveis com <code>protocol_version=5</code> causavam <code>UnsupportedOperation</code> no startup, impedindo inicialização estável.</p>
+  </div>
+
+  <!-- M2 -->
+  <div class="step m2">Medição 2 — 27/06/2026 (após as otimizações)</div>
+  <table class="sla">
+    <thead><tr><th>Métrica</th><th>Valor Global</th><th>Threshold</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Latência p95</td><td class="mono">2.940 ms <span class="dn">↓47% vs M1, ainda acima do threshold</span></td><td class="mono">&lt; 2.000 ms</td><td><span class="fail">FALHOU</span></td></tr>
+      <tr><td>Taxa de falhas</td><td class="mono">0,00%</td><td class="mono">&lt; 5%</td><td><span class="pass">PASSOU</span></td></tr>
+      <tr><td>Latência média</td><td class="mono">1.119 ms <span class="up">↓55%</span></td><td>—</td><td>—</td></tr>
+      <tr><td>Latência p90</td><td class="mono">2.595 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência mín</td><td class="mono">49,7 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência máx</td><td class="mono">5.995 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Concorrência máx testada</td><td class="mono">100 VUs</td><td>—</td><td>—</td></tr>
+      <tr><td>Vazão (global)</td><td class="mono">23,7 req/s (média global)</td><td>—</td><td>—</td></tr>
+      <tr><td>Total de requisições</td><td class="mono">4.014 <span class="up">↑64%</span></td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <!-- GRÁFICOS REGISTRO -->
+  <div class="slbl">Gráficos Comparativos — Serviço 1 (Registro)</div>
+  <p class="body">Dados reais extraídos do k6 por janela de 15s (um ponto por estágio). <span style="color:var(--m1)">●</span> Medição 1 &nbsp;|&nbsp; <span style="color:var(--m2)">●</span> Medição 2 &nbsp;|&nbsp; <span style="color:var(--thresh)">- -</span> Threshold 2.000 ms</p>
+
+  <div class="chart-grid">
+    <div class="cc cc-m1">
+      <div class="cc-lbl">Latência p95 × VUs</div>
+      <div class="cc-sub">Ponto de gargalo M1: entre 40→50 VUs (p95 cruza 2.000 ms)</div>
+      <div class="cc-wrap"><canvas id="reg_p95"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+        <div class="li"><div class="ld" style="background:var(--thresh);opacity:.7"></div>Threshold 2.000 ms</div>
+      </div>
+    </div>
+    <div class="cc cc-g">
+      <div class="cc-lbl">Latência média × VUs</div>
+      <div class="cc-sub">Evolução da média com crescimento da carga</div>
+      <div class="cc-wrap"><canvas id="reg_avg"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+      </div>
+    </div>
+    <div class="cc cc-m2">
+      <div class="cc-lbl">Vazão (req/s) × VUs</div>
+      <div class="cc-sub">Throughput por nível de concorrência</div>
+      <div class="cc-wrap"><canvas id="reg_tp"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+      </div>
+    </div>
+    <div class="cc cc-r">
+      <div class="cc-lbl">p95 por estágio — tabela de valores reais</div>
+      <div class="cc-sub">Valores em ms — dados brutos do k6 por janela de 15s</div>
+      <div class="cc-wrap" style="height:auto;padding-top:4px;">
+        <table class="sla" style="font-size:11px;">
+          <thead><tr><th>VUs</th><th>M1 p95</th><th>M2 p95</th><th>Δ</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">10</td><td class="mono">179</td><td class="mono">192</td><td class="mono" style="color:var(--muted)">+7%</td></tr>
+            <tr><td class="mono">20</td><td class="mono">576</td><td class="mono">388</td><td class="mono up">−33%</td></tr>
+            <tr><td class="mono">30</td><td class="mono">1.111</td><td class="mono">811</td><td class="mono up">−27%</td></tr>
+            <tr><td class="mono" style="color:var(--m1)">40</td><td class="mono" style="color:var(--m1)">1.618</td><td class="mono" style="color:var(--m2)">2.031</td><td class="mono dn">+26%</td></tr>
+            <tr><td class="mono">50</td><td class="mono" style="color:var(--thresh)">2.289 ✗</td><td class="mono" style="color:var(--thresh)">2.161 ✗</td><td class="mono up">−6%</td></tr>
+            <tr><td class="mono">60</td><td class="mono" style="color:var(--thresh)">2.783 ✗</td><td class="mono" style="color:var(--thresh)">2.684 ✗</td><td class="mono up">−4%</td></tr>
+            <tr><td class="mono">70</td><td class="mono" style="color:var(--thresh)">4.345 ✗</td><td class="mono" style="color:var(--thresh)">4.948 ✗</td><td class="mono dn">+14%</td></tr>
+            <tr><td class="mono">80</td><td class="mono" style="color:var(--thresh)">4.982 ✗</td><td class="mono" style="color:var(--thresh)">5.548 ✗</td><td class="mono dn">+11%</td></tr>
+            <tr><td class="mono" style="color:var(--muted)">90</td><td class="mono" style="color:var(--thresh)">6.142 ✗</td><td class="mono" style="color:var(--green)">1.025</td><td class="mono up">−83%</td></tr>
+            <tr><td class="mono" style="color:var(--muted)">100</td><td class="mono" style="color:var(--thresh)">5.934 ✗</td><td class="mono" style="color:var(--green)">1.334</td><td class="mono up">−78%</td>
+</tr>          
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <p class="body" style="margin-top:8px;font-size:11px;">* Nos estágios 90–100 VUs da Medição 2, a vazão saltou para ~50 req/s e a latência p95 caiu para ~1.000–1.334 ms — resultado atípico em relação aos estágios anteriores (que sustentavam ~16 req/s). Os dados estão presentes no JSON e são exibidos acima; a divergência de comportamento entre as medições nesses estágios finais pode estar relacionada a diferenças no <code>sleep()</code> ou no padrão de envio do script M2 nesses estágios.</p>
+
+  <!-- MELHORIAS REGISTRO -->
+  <div class="slbl">Melhorias / Otimizações Implementadas — Serviço 1</div>
+  <div class="box impr">
+    <h4>✅ Redução dos parâmetros do Argon2 — <code>app/routers/auth.py</code></h4>
+    <p>Redução de <code>memory_cost</code> e <code>time_cost</code>. O tempo de hash por operação caiu, reduzindo a latência média de 2.515 ms para 1.119 ms (−55%) e o total de requisições processadas subiu de 2.453 para 4.014 (+64%). A latência p95 global caiu de 5.505 ms para 2.940 ms (−47%), mas o threshold de 2.000 ms ainda não foi atingido — o gargalo persiste a partir de ~40 VUs com a melhoria implementada.</p>
+  </div>
+  <div class="box impr">
+    <h4>✅ Simplificação da query de unicidade — <code>app/routers/auth.py</code></h4>
+    <p>Removido o filtro <code>WHERE tipo = ?</code> sobre coluna sem índice, eliminando risco de full-scan no Cassandra.</p>
+  </div>
+  <div class="box impr">
+    <h4>✅ Remoção das chamadas obsoletas de pool — <code>app/db/cassandra.py</code></h4>
+    <p>Removidas as chamadas <code>set_core_connections_per_host()</code> incompatíveis com <code>protocol_version=5</code>. Corrigiu crash no startup e estabilizou a inicialização.</p>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════
+     SERVIÇO 2 — LOGIN DE USUÁRIO
+════════════════════════════════════════════════════ -->
+<div class="svc">
+  <div class="svc-head">
+    <span class="svc-tag">Serviço 2</span>
+    <h2>Autenticação (Login)</h2>
+  </div>
+
+  <div class="slbl">Informações do Serviço</div>
+  <table class="meta">
+    <tr>
+      <td>Tipo de Operação</td>
+      <td><strong>Leitura</strong> — busca usuário por e-mail e verifica hash de senha (POST /api/login)</td>
+    </tr>
+    <tr>
+      <td>Arquivos Envolvidos</td>
+      <td>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/routers/auth.py">app/routers/auth.py</a> — endpoint POST /api/login, SELECT por email, verificação Argon2, retorno de sessão<br>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/db/cassandra.py">app/db/cassandra.py</a> — prepared statement <code>stmt_login</code><br>
+        <a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/app/schemas/schemas.py">app/schemas/schemas.py</a> — modelos <code>LoginRequest</code> e <code>LoginResponse</code>
+      </td>
+    </tr>
+    <tr>
+      <td>Script de Medição</td>
+      <td><a href="https://github.com/ThiagoScarano/Happy-Hour/blob/main/Backend/teste-login.js">Backend/teste-login.js</a></td>
+    </tr>
+    <tr>
+      <td>Configurações</td>
+      <td>
+        <strong>Máquina:</strong> ASUS VivoBook X570DD — AMD Ryzen 5 3550H · 8 GB RAM · SSD NVMe · Windows 11 + WSL2 (Ubuntu 24)<br>
+        <strong>API:</strong> FastAPI (Python 3.12) · Uvicorn 4 workers · porta 8000<br>
+        <strong>Banco:</strong> Apache Cassandra 4.x · Docker local · porta 9042 · keyspace <code>happy_hour</code><br>
+        <strong>Ferramenta:</strong> k6 v0.50 · pré-carga via <code>setup()</code> com 80 usuários fixos registrados antes da carga
+      </td>
+    </tr>
+    <tr>
+      <td>Cenário de Teste</td>
+      <td>Rampa crescente de <strong>10 em 10 VUs</strong> (15s por estágio), de 10 até 80 VUs, seguido de ramp-down de 20s. Pré-carga de 80 usuários no <code>setup()</code> garante que todos os logins utilizam credenciais válidas.</td>
+    </tr>
+  </table>
+
+  <!-- M1 -->
+  <div class="step">Medição 1 — 07/06/2026 (antes das otimizações)</div>
+  <table class="sla">
+    <thead><tr><th>Métrica</th><th>Valor Global</th><th>Threshold</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Latência p95</td><td class="mono">4.205 ms</td><td class="mono">&lt; 2.500 ms</td><td><span class="fail">FALHOU</span></td></tr>
+      <tr><td>Taxa de falhas</td><td class="mono">0,00%</td><td class="mono">&lt; 5%</td><td><span class="pass">PASSOU</span></td></tr>
+      <tr><td>Latência média</td><td class="mono">1.786 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência p90</td><td class="mono">3.192 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência mín</td><td class="mono">56,2 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência máx</td><td class="mono">5.640 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Concorrência máx testada</td><td class="mono">80 VUs</td><td>—</td><td>—</td></tr>
+      <tr><td>Vazão (global)</td><td class="mono">14,6 req/s (média global)</td><td>—</td><td>—</td></tr>
+      <tr><td>Total de requisições</td><td class="mono">2.032</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="slbl" style="margin-top:22px;">Potenciais Gargalos — Medição 1</div>
+  <div class="box bott">
+    <h4>🔴 Gargalo 1 — Verificação Argon2 sob concorrência (Alto impacto)</h4>
+    <p>O login exige verificar o hash Argon2 a cada requisição. Com carga crescente, as threads ficam bloqueadas na verificação. <strong>Ponto de deterioração nos dados reais: a latência p95 cruza o threshold de 2.500 ms entre 50 e 60 VUs</strong> (p95 vai de 1.979 ms em 50 VUs para 2.698 ms em 60 VUs).</p>
+  </div>
+  <!-- M2 -->
+  <div class="step m2">Medição 2 — 27/06/2026 (após as otimizações)</div>
+  <table class="sla">
+    <thead><tr><th>Métrica</th><th>Valor Global</th><th>Threshold</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Latência p95</td><td class="mono">475 ms <span class="up">↓89%</span></td><td class="mono">&lt; 2.500 ms</td><td><span class="pass">PASSOU</span></td></tr>
+      <tr><td>Taxa de falhas</td><td class="mono">0,00%</td><td class="mono">&lt; 5%</td><td><span class="pass">PASSOU</span></td></tr>
+      <tr><td>Latência média</td><td class="mono">178 ms <span class="up">↓90%</span></td><td>—</td><td>—</td></tr>
+      <tr><td>Latência p90</td><td class="mono">391 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência mín</td><td class="mono">35,2 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Latência máx</td><td class="mono">818 ms</td><td>—</td><td>—</td></tr>
+      <tr><td>Concorrência máx testada</td><td class="mono">80 VUs</td><td>—</td><td>—</td></tr>
+      <tr><td>Vazão (global)</td><td class="mono">53,1 req/s no pico <span class="up">↑222%</span></td><td>—</td><td>—</td></tr>
+      <tr><td>Total de requisições</td><td class="mono">4.759 <span class="up">↑134%</span></td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <!-- GRÁFICOS LOGIN -->
+  <div class="slbl">Gráficos Comparativos — Serviço 2 (Login)</div>
+  <p class="body">Dados reais extraídos do k6 por janela de 15s. <span style="color:var(--m1)">●</span> Medição 1 &nbsp;|&nbsp; <span style="color:var(--m2)">●</span> Medição 2 &nbsp;|&nbsp; <span style="color:var(--thresh)">- -</span> Threshold 2.500 ms</p>
+
+  <div class="chart-grid">
+    <div class="cc cc-m1">
+      <div class="cc-lbl">Latência p95 × VUs</div>
+      <div class="cc-sub">Ponto de gargalo M1: entre 50→60 VUs (p95 cruza 2.500 ms)</div>
+      <div class="cc-wrap"><canvas id="log_p95"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+        <div class="li"><div class="ld" style="background:var(--thresh);opacity:.7"></div>Threshold 2.500 ms</div>
+      </div>
+    </div>
+    <div class="cc cc-g">
+      <div class="cc-lbl">Latência média × VUs</div>
+      <div class="cc-sub">Impacto da redução do Argon2 na latência média</div>
+      <div class="cc-wrap"><canvas id="log_avg"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+      </div>
+    </div>
+    <div class="cc cc-m2">
+      <div class="cc-lbl">Vazão (req/s) × VUs</div>
+      <div class="cc-sub">Throughput — M2 escala linearmente com os VUs</div>
+      <div class="cc-wrap"><canvas id="log_tp"></canvas></div>
+      <div class="legend">
+        <div class="li"><div class="ld" style="background:var(--m1)"></div>Medição 1</div>
+        <div class="li"><div class="ld" style="background:var(--m2)"></div>Medição 2</div>
+      </div>
+    </div>
+    <div class="cc cc-r">
+      <div class="cc-lbl">p95 por estágio — tabela de valores reais</div>
+      <div class="cc-sub">Valores em ms — dados brutos do k6 por janela de 15s</div>
+      <div class="cc-wrap" style="height:auto;padding-top:4px;">
+        <table class="sla" style="font-size:11px;">
+          <thead><tr><th>VUs</th><th>M1 p95</th><th>M2 p95</th><th>Δ</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">10</td><td class="mono">214</td><td class="mono">83</td><td class="mono up">−61%</td></tr>
+            <tr><td class="mono">20</td><td class="mono">551</td><td class="mono">104</td><td class="mono up">−81%</td></tr>
+            <tr><td class="mono">30</td><td class="mono">746</td><td class="mono">118</td><td class="mono up">−84%</td></tr>
+            <tr><td class="mono">40</td><td class="mono">1.554</td><td class="mono">103</td><td class="mono up">−93%</td></tr>
+            <tr><td class="mono">50</td><td class="mono">1.979</td><td class="mono">147</td><td class="mono up">−93%</td></tr>
+            <tr><td class="mono" style="color:var(--m1)">60</td><td class="mono" style="color:var(--thresh)">2.698 ✗</td><td class="mono">130</td><td class="mono up">−95%</td></tr>
+            <tr><td class="mono">70</td><td class="mono" style="color:var(--thresh)">4.147 ✗</td><td class="mono">328</td><td class="mono up">−92%</td></tr>
+            <tr><td class="mono">80</td><td class="mono" style="color:var(--thresh)">5.006 ✗</td><td class="mono">586</td><td class="mono up">−88%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MELHORIAS LOGIN -->
+  <div class="slbl">Melhorias / Otimizações Implementadas — Serviço 2</div>
+  <div class="box impr">
+    <h4>✅ Redução do Argon2 beneficiou o login de forma mais expressiva — <code>app/routers/auth.py</code></h4>
+    <p>A verificação de hash no login usa o mesmo algoritmo Argon2. Com a redução dos parâmetros, a verificação ficou substancialmente mais rápida. O p95 do login caiu de 4.205 ms para 475 ms (−89%), e a latência média de 1.786 ms para 178 ms (−90%). A vazão triplicou: o sistema processou 4.759 requisições na M2 contra 2.032 na M1 (+134%). O threshold de 2.500 ms passou a ser cumprido em toda a rampa até 80 VUs.</p>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════
+     CONCLUSÃO
+════════════════════════════════════════════════════ -->
+<div class="svc">
+  <div class="svc-head">
+    <span class="svc-tag">Conclusão</span>
+    <h2>Análise da Efetividade das Melhorias</h2>
+  </div>
+
+  <div class="concl">
+    <p>
+      <strong>Hipótese inicial (Medição 1):</strong> O principal gargalo do sistema era o custo computacional do Argon2, e a contenção sob alta concorrência em ambiente local. A hipótese era que reduzir os parâmetros do Argon2 e otimizar as queries do Cassandra traria as latências dentro dos thresholds definidos.
+    </p>
+    <p>
+      <strong>O que os dados da Medição 1 revelaram:</strong> A rampa granular de 10 em 10 VUs permitiu identificar com precisão os pontos de deterioração. Para o Registro, o threshold de 2.000 ms é cruzado entre 40 e 50 VUs (p95 vai de 1.618 ms para 2.289 ms). Para o Login, o threshold de 2.500 ms é cruzado entre 50 e 60 VUs (p95 vai de 1.979 ms para 2.698 ms). Esses pontos confirmam a hipótese: o gargalo é o Argon2 sob concorrência, saturando os 4 workers do Uvicorn.
+    </p>
+    <p>
+      <strong>As melhorias trouxeram melhores resultados?</strong> Parcialmente. Para o Login, as melhorias foram muito efetivas: p95 caiu de 4.205 ms para 475 ms (−89%), latência média caiu 90%, e o threshold passou a ser cumprido em toda a rampa até 80 VUs. O total de requisições processadas mais que dobrou (+134%). Para o Registro, a melhoria foi real mas insuficiente para cumprir o threshold: p95 global caiu de 5.505 ms para 2.940 ms (−47%) e a média caiu 55%, mas o sistema ainda começa a deteriorar a partir de ~40 VUs com a configuração otimizada.
+    </p>
+    <p>
+      <strong>Por que o Registro não atingiu o threshold mesmo com melhorias?</strong> O Registro é mais custoso que o Login porque, além do hash Argon2, executa operações de escrita no Cassandra (INSERT) e verificação de unicidade de CPF/e-mail. A redução do Argon2 melhorou a latência nos estágios iniciais (até 30 VUs), mas não foi suficiente para desobstruir o gargalo a partir de 40 VUs, onde a contenção nos workers do Uvicorn domina. A próxima otimização natural seria aumentar o número de workers do Uvicorn ou introduzir processamento assíncrono do hash.
+    </p>
+    <p>
+      <strong>Limitações do ambiente de teste:</strong> API, banco de dados e k6 rodando na mesma máquina (AMD Ryzen 5 3550H, 8 GB RAM) fazem os recursos competirem durante o teste. Em produção com hardware dedicado e Cassandra em servidor separado, os números seriam substancialmente melhores e o ponto de gargalo seria atingido com muito mais VUs.
+    </p>
+  </div>
+
+</div>
+
+<footer>
+  <span>Happy Hour — Medições SLA · Comparativo M1 vs M2 · 27/06/2026</span>
+  <span>Thiago Porto Scarano &amp; Felipe Fionda · UNIRIO — Escola de Informática Aplicada</span>
+</footer>
+
+<script>
+const FM = "'IBM Plex Mono', monospace";
+const C = { m1:'#f0a500', m2:'#3b9eff', th:'#e8445a', gr:'#28c78f', mu:'#6e6e90', grid:'#1a1a26', brd:'#252535' };
+
+// ── DADOS REAIS extraídos do k6 por janela de 15s ──
+const REG_VUS = [10,20,30,40,50,60,70,80,90,100];
+
+const REG_M1_P95 = [179.0,576.2,1111.0,1618.2,2289.3,2782.7,4345.1,4981.6,6141.7,5933.5];
+const REG_M1_AVG = [134.9,267.5,587.2,1154.2,1726.9,2315.7,2962.1,3551.0,4310.5,4894.4];
+const REG_M1_TP  = [4.8,11.47,15.07,16.0,15.93,16.33,16.07,15.73,15.53,16.2];
+
+const REG_M2_P95 = [192.4,388.4,811.2,2030.9,2160.8,2684.4,4948.0,5547.8,1024.5,1333.7];
+const REG_M2_AVG = [144.6,237.3,505.0,1106.7,1627.4,2269.1,2992.9,3166.8,711.7,849.3];
+const REG_M2_TP  = [4.53,11.93,15.87,15.73,16.33,17.27,16.0,17.87,51.60,49.73];
+
+const LOG_VUS = [10,20,30,40,50,60,70,80];
+const LOG_M1_P95 = [214.2,551.1,746.3,1553.8,1979.3,2697.5,4147.3,5006.0];
+const LOG_M1_AVG = [139.4,253.7,496.3,1052.6,1634.8,2305.8,2833.0,3368.6];
+const LOG_M1_TP  = [4.53,11.87,16.33,16.2,16.73,15.67,16.53,15.6];
+
+const LOG_M2_P95 = [82.5,103.6,118.2,103.0,146.8,130.3,327.5,585.5];
+const LOG_M2_AVG = [57.5,70.4,80.6,79.3,101.2,97.7,214.0,400.4];
+const LOG_M2_TP  = [5.0,14.07,22.67,32.0,41.0,50.0,52.93,53.13];
+
+// ── HELPERS ──
+function opts(yLbl, yMax, xLbl) {
+  return {
+    responsive:true, maintainAspectRatio:false,
+    animation:{ duration:800, easing:'easeInOutQuart' },
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ display:false },
+      tooltip:{ backgroundColor:'#13131b', borderColor:'#252535', borderWidth:1,
+        titleColor:C.mu, bodyColor:'#dddde8',
+        titleFont:{family:FM,size:10}, bodyFont:{family:FM,size:10}, padding:8 }
+    },
+    scales:{
+      x:{ title:{display:true,text:xLbl||'VUs',color:C.mu,font:{family:FM,size:10}},
+          grid:{color:C.grid}, ticks:{color:C.mu,font:{family:FM,size:9}}, border:{color:C.brd} },
+      y:{ title:{display:true,text:yLbl,color:C.mu,font:{family:FM,size:10}},
+          min:0, ...(yMax?{suggestedMax:yMax}:{}),
+          grid:{color:C.grid}, ticks:{color:C.mu,font:{family:FM,size:9},maxTicksLimit:5},
+          border:{color:C.brd} }
+    }
+  };
+}
+
+function ds(label, data, color, dash) {
+  return { label, data, borderColor:color, backgroundColor:color+'14',
+    borderWidth:2, pointRadius:3.5, pointHoverRadius:6,
+    pointBackgroundColor:color, tension:0.3, fill:true, spanGaps:false,
+    ...(dash?{borderDash:dash}:{}) };
+}
+
+function thresh(val, len, color) {
+  return { label:'Threshold', data:Array(len).fill(val),
+    borderColor:color+'99', backgroundColor:'transparent',
+    borderWidth:1.5, borderDash:[6,4], pointRadius:0, fill:false };
+}
+
+// ── REGISTRO ──
+new Chart(document.getElementById('reg_p95'), {
+  type:'line',
+  data:{ labels:REG_VUS, datasets:[
+    ds('Medição 1',REG_M1_P95,C.m1),
+    ds('Medição 2',REG_M2_P95,C.m2),
+    thresh(2000,REG_VUS.length,C.th)
+  ]},
+  options:opts('ms (p95)',7000)
+});
+
+new Chart(document.getElementById('reg_avg'), {
+  type:'line',
+  data:{ labels:REG_VUS, datasets:[
+    ds('Medição 1',REG_M1_AVG,C.m1),
+    ds('Medição 2',REG_M2_AVG,C.m2)
+  ]},
+  options:opts('ms (avg)',5500)
+});
+
+new Chart(document.getElementById('reg_tp'), {
+  type:'line',
+  data:{ labels:REG_VUS, datasets:[
+    ds('Medição 1',REG_M1_TP,C.m1),
+    ds('Medição 2',REG_M2_TP,C.m2)
+  ]},
+  options:opts('req/s',22)
+});
+
+// ── LOGIN ──
+new Chart(document.getElementById('log_p95'), {
+  type:'line',
+  data:{ labels:LOG_VUS, datasets:[
+    ds('Medição 1',LOG_M1_P95,C.m1),
+    ds('Medição 2',LOG_M2_P95,C.m2),
+    thresh(2500,LOG_VUS.length,C.th)
+  ]},
+  options:opts('ms (p95)',5800)
+});
+
+new Chart(document.getElementById('log_avg'), {
+  type:'line',
+  data:{ labels:LOG_VUS, datasets:[
+    ds('Medição 1',LOG_M1_AVG,C.m1),
+    ds('Medição 2',LOG_M2_AVG,C.m2)
+  ]},
+  options:opts('ms (avg)',3800)
+});
+
+new Chart(document.getElementById('log_tp'), {
+  type:'line',
+  data:{ labels:LOG_VUS, datasets:[
+    ds('Medição 1',LOG_M1_TP,C.m1),
+    ds('Medição 2',LOG_M2_TP,C.m2)
+  ]},
+  options:opts('req/s',60)
+});
+</script>
+</body>
+</html>
